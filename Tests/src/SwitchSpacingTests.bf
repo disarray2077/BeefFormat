@@ -45,6 +45,30 @@ class SwitchSpacingTests
 	}
 
 	[Test]
+	public static void SectionStatementsKeepAtMostOneBlankLineAfterTheFirstStatement()
+	{
+		let source = scope String("class C\n{\n\tvoid F(int kind)\n\t{\n\t\tswitch (kind)\n\t\t{\n");
+		source.Append("\t\tcase 1:\n\n\t\t\tStart();\n\t\t\tTick();\n\n\t\t\tFlush();\n\n\n\t\t\tStop();\n");
+		source.Append("\t\tdefault:\n\n\t\t\tReset();\n\t\t}\n\t}\n}\n");
+		let output = scope String();
+		Format(source, output);
+		Test.Assert(output.Contains("case 1:\n\t\t\tStart();\n\t\t\tTick();\n\n\t\t\tFlush();\n\n\t\t\tStop();"), output);
+		Test.Assert(output.Contains("default:\n\t\t\tReset();"), output);
+	}
+
+	[Test]
+	public static void SectionSpacingSurvivesUnbracedAndBracedGuards()
+	{
+		let source = scope String("class C\r\n{\r\n\tvoid F(int kind, bool skip)\r\n\t{\r\n\t\tswitch (kind)\r\n\t\t{\r\n\t\tcase 1:\r\n");
+		source.Append("\t\t\tif (skip)\r\n\t\t\t\tbreak;\r\n\r\n");
+		source.Append("\t\t\tif (Ready())\r\n\t\t\t{\r\n\t\t\t\tPrepare();\r\n\t\t\t}\r\n\r\n");
+		source.Append("\t\t\tDispatch();\r\n\t\t}\r\n\t}\r\n}\r\n");
+		let output = scope String();
+		Format(source, output);
+		Test.Assert(source == output, output);
+	}
+
+	[Test]
 	public static void CommentsAndCrLfKeepTheirSectionSpacing()
 	{
 		let output = scope String();

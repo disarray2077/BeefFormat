@@ -211,7 +211,7 @@ public class Formatter
 		}
 	}
 
-	void Gap(int left, int right, int indent, bool line, StringView rule)
+	void Gap(int left, int right, int indent, bool line, StringView rule, bool preserveBlank = false)
 	{
 		if (left < 0 || right >= mTokens.Count)
 			return;
@@ -219,16 +219,10 @@ public class Formatter
 		int end = mTokens[right].Start;
 		if (!OnlySpace(start, end))
 			return;
-		let desired = scope String();
 		if (line)
-		{
-			desired.Append(Newline(start));
-			for (int n = 0; n < indent; n++)
-				desired.Append('\t');
-		}
+			LineGap(start, end, indent, rule, false, preserveBlank);
 		else
-			desired.Append(' ');
-		Add(start, end, desired, rule);
+			Add(start, end, " ", rule);
 	}
 
 	int WhitespaceStartBefore(int position)
@@ -258,11 +252,16 @@ public class Formatter
 		// Keep comments attached to their original tokens. Only the whitespace
 		// after the final comment belongs to the following statement's layout.
 		int tail = Math.Max(start, WhitespaceStartBefore(end));
-		let desired = scope String(Newline(tail));
+		LineGap(tail, end, indent, rule, braced, preserveBlank);
+	}
+
+	void LineGap(int start, int end, int indent, StringView rule, bool braced, bool preserveBlank)
+	{
+		let desired = scope String(Newline(start));
 		if (preserveBlank)
 		{
 			int breaks = 0;
-			for (int p = tail; p < end; p++)
+			for (int p = start; p < end; p++)
 			{
 				if (LineBreakAt(p) && ++breaks == 2)
 				{
@@ -276,9 +275,9 @@ public class Formatter
 		if (braced)
 		{
 			desired.Append('{');
-			IndentLine(desired, indent + 1, tail);
+			IndentLine(desired, indent + 1, start);
 		}
-		Add(tail, end, desired, rule);
+		Add(start, end, desired, rule);
 	}
 
 	void MemberGap(int left, int right, int indent)
@@ -450,13 +449,15 @@ public class Formatter
 	bool SingleLine(int open, int close)
 		=> !HasLineBreak(mSource.Substring(mTokens[open].End, mTokens[open + 1].Start - mTokens[open].End)) || !HasLineBreak(mSource.Substring(mTokens[close - 1].End, mTokens[close].Start - mTokens[close - 1].End));
 
-	void BlockGaps(int open, int close, int depth, bool expand)
+	void BlockGaps(int open, int close, int depth, bool expand, bool followsStatement = false)
 	{
 		QueueIndent(open, depth);
 		QueueIndent(close, depth);
 		if (expand)
 		{
-			Gap(open - 1, open, depth, true, "BF001");
+			// The enclosing block already handles the gap between two opening braces.
+			if (open > 0 && Kind(open - 1) != .LCurly)
+				Gap(open - 1, open, depth, true, "BF001", preserveBlank: followsStatement);
 			if (close > open + 1)
 				Gap(open, open + 1, depth + 1, true, "BF001");
 			Gap(close - 1, close, depth, true, "BF001");
@@ -555,6 +556,7 @@ public class Formatter
 			}
 			bool type = false;
 			bool enumDeclaration = false;
+			bool enumEntry = false;
 			bool method = false;
 			bool initializer = false;
 			bool field = false;
@@ -567,6 +569,8 @@ public class Formatter
 			while (i < end)
 			{
 				let kind = Kind(i);
+				if (!initializer && kind == .Case)
+					enumEntry = true;
 				if (!type && !method && !initializer && kind == .Enum)
 					enumDeclaration = true;
 				if (kind == .Static && Kind(i + 1) == .LCurly)
@@ -695,7 +699,7 @@ public class Formatter
 			if (header > start && (typeBoundary || members && (previousConstructor || constructor || dataBoundary || previousCallable && callable && (previousBlock || block))))
 				MemberGap(header - 1, header, depth);
 			else if (expand && header > start)
-				Gap(header - 1, header, depth, true, "BF001");
+				Gap(header - 1, header, depth, true, "BF001", preserveBlank: !enumEntry);
 			previousCallable = callable;
 			previousBlock = block;
 			previousConstructor = constructor;
@@ -873,14 +877,14 @@ public class Formatter
 				i = mPairs[i];
 			}
 			if (Kind(i) == .Semi && i + 1 < close && SingleLine(open, close))
-				Gap(i, i + 1, depth + 1, true, "BF001");
+				Gap(i, i + 1, depth + 1, true, "BF001", preserveBlank: true);
 		}
 	}
 
 	bool Control(int i)
 		=> Kind(i) == .If || Kind(i) == .While || Kind(i) == .For || Kind(i) == .Foreach || Kind(i) == .Using || Kind(i) == .Switch;
 
-	void Statements(int open, int close, int depth, bool normalize = false)
+	void Statements(int open, int close, int depth, bool normalize = false, bool followsStatement = false)
 	{
 		if (!Enter())
 			return;
@@ -889,23 +893,23 @@ public class Formatter
 			mRecursion--;
 		}
 		bool expand = normalize || SingleLine(open, close);
-		BlockGaps(open, close, depth, expand);
+		BlockGaps(open, close, depth, expand, followsStatement);
 		int i = open + 1;
 		while (i < close && !mFailed)
 		{
-			int next = Statement(i, close, depth + 1, expand);
+			int next = Statement(i, close, depth + 1, expand, followsStatement: i > open + 1);
 			if (next <= i)
 			{
 				Fail("unsupported statement boundary");
 				return;
 			}
 			if (expand && next < close)
-				Gap(next - 1, next, depth + 1, true, "BF001");
+				Gap(next - 1, next, depth + 1, true, "BF001", preserveBlank: true);
 			i = next;
 		}
 	}
 
-	int Statement(int start, int end, int depth, bool normalize = false)
+	int Statement(int start, int end, int depth, bool normalize = false, bool followsStatement = false)
 	{
 		QueueIndent(start, depth);
 		if (!Enter())
@@ -916,7 +920,7 @@ public class Formatter
 		}
 		if (Kind(start) == .LCurly)
 		{
-			Statements(start, mPairs[start], depth, normalize);
+			Statements(start, mPairs[start], depth, normalize, followsStatement);
 			return mPairs[start] + 1;
 		}
 		if (Kind(start) == .LBracket)
@@ -1222,8 +1226,9 @@ public class Formatter
 			i = colon + 1;
 			while (i < close && Kind(i) != .Case && Kind(i) != .Default && !mFailed)
 			{
-				BodyGap(i - 1, i, depth + 1, "BF008");
-				int next = Statement(i, close, depth + 1, expand);
+				bool followsStatement = i > colon + 1;
+				BodyGap(i - 1, i, depth + 1, "BF008", preserveBlank: followsStatement);
+				int next = Statement(i, close, depth + 1, expand, followsStatement);
 				if (next <= i)
 				{
 					Fail("unsupported switch statement boundary");

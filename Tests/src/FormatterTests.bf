@@ -244,6 +244,76 @@ class FormatterTests
 	}
 
 	[Test]
+	public static void ExpandedStatementsPreserveOneBlankLineAndTrimBraceEdges()
+	{
+		let output = scope String();
+		Format("class C { void F() { A(); B();\n\n C();\n\n\n D();\n\n} }", output);
+		Test.Assert(output.Contains("\t{\n\t\tA();\n\t\tB();\n\n\t\tC();\n\n\t\tD();\n\t}"), output);
+		output.Clear();
+		Format("class C { void F()\n{\n\nA();\n\nB(); } }", output);
+		Test.Assert(output.Contains("\t{\n\t\tA();\n\n\t\tB();\n\t}"), output);
+	}
+
+	[Test]
+	public static void MultilineLambdasPreserveSpacingInsideNestedBlocks()
+	{
+		let source = scope String("class C\r\n{\r\n\tvoid F()\r\n\t{\r\n\t\tRun(() =>\r\n\t\t{\r\n");
+		source.Append("\t\t\tA();\r\n\r\n\t\t\tif (ready)\r\n\t\t\t{\r\n");
+		source.Append("\t\t\t\tB();\r\n\r\n\t\t\t\tC();\r\n\t\t\t}\r\n\t\t});\r\n\t}\r\n}\r\n");
+		let output = scope String();
+		Format(source, output);
+		Test.Assert(output == source, output);
+	}
+
+	[Test]
+	public static void ExpandedLocalFunctionsAndDefersKeepStatementSpacing()
+	{
+		let output = scope String();
+		Format("class C { void F() { void Local() { A();\n\n B(); }\n\n defer { C();\n\n D(); } } }", output);
+		Test.Assert(output.Contains("A();\n\n\t\t\tB();\n\t\t}\n\n\t\tdefer\n\t\t{\n\t\t\tC();\n\n\t\t\tD();"), output);
+	}
+
+	[Test]
+	public static void InsertedBracesKeepSpacingInsideAndAfterControlFlow()
+	{
+		let output = scope String();
+		Format("class C { void F() { void Local() => A();\n\n if (ready) while (active) { B();\n\n C(); }\n\n D(); } }", output);
+		Test.Assert(output.Contains("A();\n\t\t}\n\n\t\tif (ready)"), output);
+		Test.Assert(output.Contains("B();\n\n\t\t\t\tC();\n\t\t\t}\n\t\t}\n\n\t\tD();"), output);
+	}
+
+	[Test]
+	public static void StandaloneBlocksKeepSiblingSpacingInMethodsAndSwitches()
+	{
+		let output = scope String();
+		let source = scope String("class C\n{\n\tvoid F(int kind)\n\t{\n\t\tA();\n\n\t\t{ B(); }\n");
+		source.Append("\t\tswitch (kind)\n\t\t{\n\t\tcase 1:\n\n\t\t\t{ C(); }\n\n\n\t\t\t{ D(); }\n\t\t}\n\t}\n}");
+		Format(source, output);
+		Test.Assert(output.Contains("A();\n\n\t\t{\n\t\t\tB();"), output);
+		Test.Assert(output.Contains("case 1:\n\t\t\t{\n\t\t\t\tC();\n\t\t\t}\n\n\t\t\t{\n\t\t\t\tD();"), output);
+	}
+
+	[Test]
+	public static void FirstStandaloneBlockUsesTheEnclosingBraceSpacing()
+	{
+		let output = scope String();
+		Format("class C\n{\n\tvoid F()\n\t{\n\n\t\t{ A(); }\n\t}\n}", output);
+		Test.Assert(output.Contains("void F()\n\t{\n\t\t{\n\t\t\tA();\n\t\t}\n\t}"), output);
+	}
+
+	[Test]
+	public static void ExpandedFieldsAndAccessorsKeepAtMostOneBlankLine()
+	{
+		let output = scope String();
+		Format("class C { int a; int b;\n\n int c;\n\n\n int d; int P { get => a;\n\n private set => a = value; } }", output);
+		Test.Assert(output.Contains("int a;\n\tint b;\n\n\tint c;\n\n\tint d;\n\tint P"), output);
+		Test.Assert(output.Contains("get => a;\n\n\t\tprivate set => a = value;"), output);
+		output.Clear();
+		Format("class C { int P { get => a;\r\n\r\n\r\n set { a = value; } } }", output);
+		Test.Assert(output.Contains("get => a;\r\n\r\n\t\tset\r\n\t\t{"), output);
+	}
+
+	[Test]
 	public static void BlankEdgesAndLineEndings()
 	{
 		let output = scope String();
